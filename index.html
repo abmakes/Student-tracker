@@ -283,6 +283,24 @@
   }
   .manage-col-headers span{text-align:center; line-height:1.2;}
   .manage-col-headers .mch-name{text-align:left; padding-left:4px;}
+  .manage-bulk-row{
+    display:grid;
+    grid-template-columns:minmax(88px,1.3fr) 76px 68px 68px 68px 52px;
+    gap:6px; align-items:center;
+    padding:0 6px 8px; margin:0 0 4px;
+    border-bottom:1px solid var(--hairline);
+    position:sticky; top:34px; z-index:4;
+    background:var(--paper);
+  }
+  .manage-bulk-pair{
+    display:flex; gap:3px; width:100%;
+  }
+  .manage-bulk-btn{
+    flex:1; min-width:0; border:1px solid var(--hairline); border-radius:8px;
+    background:var(--card-bg); color:var(--ink); font-size:13px; font-weight:800;
+    padding:5px 0; cursor:pointer; line-height:1;
+  }
+  .manage-bulk-btn:active{background:var(--hairline);}
   .manage-list{display:flex; flex-direction:column; gap:6px;}
   .manage-row{
     display:grid;
@@ -350,10 +368,13 @@
   .manage-empty{padding:18px; text-align:center; color:var(--muted); font-size:13.5px;}
   @media(max-width:420px){
     .manage-col-headers,
+    .manage-bulk-row,
     .manage-row{
       grid-template-columns:minmax(72px,1.1fr) 64px 58px 58px 58px 44px;
       gap:4px;
     }
+    .manage-bulk-row{top:32px;}
+    .manage-bulk-btn{font-size:12px; padding:4px 0;}
     .manage-chip{font-size:10.5px; padding:6px 2px;}
     .manage-remove{font-size:10px;}
   }
@@ -1062,6 +1083,12 @@
     var idx = LMS_LEVELS.indexOf(normalizeLmsScore(value));
     if(idx < 0) idx = 1;
     return LMS_LEVELS[(idx + 1) % LMS_LEVELS.length];
+  }
+
+  function nudgeLmsScore(value, dir){
+    var idx = LMS_LEVELS.indexOf(normalizeLmsScore(value));
+    if(idx < 0) idx = 1;
+    return LMS_LEVELS[clamp(idx + (Number(dir) || 0), 0, LMS_LEVELS.length - 1)];
   }
 
   function lmsLabel(value){
@@ -1789,6 +1816,13 @@
     if(!roster.students.length){
       rowsHtml = '<div class="manage-empty">No students yet — add one below.</div>';
     } else {
+      function bulkPair(key, label){
+        return '' +
+          '<div class="manage-bulk-pair" title="Raise or lower ' + label + ' for everyone">' +
+            '<button type="button" class="manage-bulk-btn" data-hw-bulk="' + key + '" data-dir="1" aria-label="Raise ' + label + ' for all">+</button>' +
+            '<button type="button" class="manage-bulk-btn" data-hw-bulk="' + key + '" data-dir="-1" aria-label="Lower ' + label + ' for all">−</button>' +
+          '</div>';
+      }
       rowsHtml =
         '<div class="manage-col-headers" aria-hidden="true">' +
           '<span class="mch-name">Name</span>' +
@@ -1796,6 +1830,13 @@
           '<span>Complete</span>' +
           '<span>Effort</span>' +
           '<span>Quality</span>' +
+          '<span></span>' +
+        '</div>' +
+        '<div class="manage-bulk-row">' +
+          '<span></span><span></span>' +
+          bulkPair('complete', 'Complete') +
+          bulkPair('effort', 'Effort') +
+          bulkPair('quality', 'Quality') +
           '<span></span>' +
         '</div>' +
         '<div class="manage-list">' + roster.students.map(manageRowHtml).join('') + '</div>';
@@ -1808,7 +1849,7 @@
         '<div class="manage-title">' + (isStart ? 'Start of class · ' : 'Manage · ') + escapeHtml(roster.className) + '</div>' +
         '<div class="header-actions" style="width:34px"></div>' +
       '</div>' +
-      (isStart ? '<div class="manage-hint">Mark who is present, set homework Complete / Effort / Quality, then continue.</div>' : '') +
+      (isStart ? '<div class="manage-hint">Mark who is present, set homework Complete / Effort / Quality (use + / − to raise or lower a whole column), then continue.</div>' : '') +
       '<div class="manage-body">' +
         rowsHtml +
         '<div class="manage-add">' +
@@ -1874,6 +1915,23 @@
         hw[key] = stepLmsScore(hw[key]);
         await persistManagedRoster();
         renderClassManage();
+      });
+    });
+
+    root.querySelectorAll('[data-hw-bulk]').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        var key = btn.getAttribute('data-hw-bulk');
+        var dir = Number(btn.getAttribute('data-dir')) || 0;
+        if(key !== 'complete' && key !== 'effort' && key !== 'quality') return;
+        if(!dir) return;
+        roster.students.forEach(function(s){
+          var hw = ensureHomework(s);
+          hw[key] = nudgeLmsScore(hw[key], dir);
+        });
+        await persistManagedRoster();
+        renderClassManage();
+        var label = key.charAt(0).toUpperCase() + key.slice(1);
+        showToast(label + (dir > 0 ? ' raised' : ' lowered') + ' for all');
       });
     });
 
