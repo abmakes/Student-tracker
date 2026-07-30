@@ -230,6 +230,13 @@
     display:flex; flex-wrap:wrap; gap:8px; margin-bottom:4px;
   }
   .history-detail-actions .rbtn{padding:7px 12px; color:var(--ink);}
+  .history-detail-actions .rbtn.primary-action{
+    background:var(--gold); border-color:rgba(0,0,0,.18); color:var(--ink); font-weight:800;
+  }
+  .history-paste-hint{
+    font-size:11.5px; color:var(--muted); font-weight:600; line-height:1.45;
+    padding:0 2px 8px;
+  }
   .history-table-wrap{
     overflow:auto; border:1px solid var(--hairline); border-radius:12px;
     background:var(--card-bg);
@@ -1501,6 +1508,92 @@
     };
   }
 
+  /* School management paste format (English abbreviations only):
+     Attitude | Understand | Active | Quality | Discipline | Ontime | HW Quality | Effort | Complete
+     Excellent → Exc. Absent students → blank cells so row count still matches the class list. */
+  var SCHOOL_PASTE_LABELS = { 1:'Poor', 2:'Fair', 3:'Good', 4:'Exc' };
+
+  function schoolPasteLabel(score){
+    return SCHOOL_PASTE_LABELS[normalizeLmsScore(score)] || 'Exc';
+  }
+
+  function archivedHomeworkScores(m){
+    var hw = (m && m.homework) || {};
+    return {
+      complete: hw.complete != null ? normalizeLmsScore(hw.complete) : 4,
+      effort: hw.effort != null ? normalizeLmsScore(hw.effort) : 4,
+      quality: hw.quality != null ? normalizeLmsScore(hw.quality) : 4
+    };
+  }
+
+  function schoolPasteCellsForMetric(m){
+    // Always 9 cells — blank when absent so paste lines up with the school roster.
+    if(m && m.absent) return ['', '', '', '', '', '', '', '', ''];
+
+    var trackedOlder = !!(m && (m.lmsScores || m.skillsOlder));
+    var lms = archivedLmsScores(m);
+    var hw = archivedHomeworkScores(m);
+    var pos = m && m.behavior ? Number(m.behavior.positiveStars) || 0 : 0;
+
+    var attitude = lms.attitude;
+    var understand = trackedOlder ? lms.understand : 4; // not tracked in KG → Exc
+    var active = trackedOlder ? lms.active : mapActiveFromStars(pos);
+    var quality = trackedOlder ? lms.quality : 4; // class quality not tracked in KG → Exc
+    var discipline = lms.discipline;
+    var ontime = 4; // not tracked in app → always Exc
+
+    return [
+      schoolPasteLabel(attitude),
+      schoolPasteLabel(understand),
+      schoolPasteLabel(active),
+      schoolPasteLabel(quality),
+      schoolPasteLabel(discipline),
+      schoolPasteLabel(ontime),
+      schoolPasteLabel(hw.quality),
+      schoolPasteLabel(hw.effort),
+      schoolPasteLabel(hw.complete)
+    ];
+  }
+
+  function buildSchoolPasteTsv(report){
+    var metrics = (report && report.studentMetrics) || [];
+    return metrics.map(function(m){
+      return schoolPasteCellsForMetric(m).join('\t');
+    }).join('\n');
+  }
+
+  async function copyTextToClipboard(text){
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try{ ok = document.execCommand('copy'); }catch(e){ ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  async function copySchoolPasteFromReport(report){
+    if(!report) return;
+    var tsv = buildSchoolPasteTsv(report);
+    if(!tsv){ showToast('Nothing to copy.'); return; }
+    try{
+      var ok = await copyTextToClipboard(tsv);
+      if(!ok) throw new Error('copy failed');
+      var n = (report.studentMetrics || []).length;
+      showToast('Copied ' + n + ' rows for school paste');
+    }catch(e){
+      showToast('Copy failed — try again or use Export CSV.');
+    }
+  }
+
   function formatHistorySkillPct(v){
     var n = Number(v);
     if(!isFinite(n)) return '—';
@@ -1661,9 +1754,11 @@
       bodyHtml =
         '<div class="history-detail-actions">' +
           '<button class="rbtn" id="historyBackListBtn">← All sessions</button>' +
+          '<button class="rbtn primary-action" id="historySchoolCopyBtn">Copy for school</button>' +
           '<button class="rbtn" id="historyExportBtn">Export CSV</button>' +
           '<button class="rbtn" id="historyDeleteBtn">Delete session</button>' +
         '</div>' +
+        '<div class="history-paste-hint">School paste order (tab-separated, English only): Attitude · Understand · Active · Quality · Discipline · Ontime · HW Quality · Effort · Complete. Absent students stay as blank rows. Ontime is always Exc.</div>' +
         '<div class="history-hint" style="border:0; border-radius:12px; margin-bottom:2px;">' +
           escapeHtml(formatSessionWhen(selected.timestamp)) +
           ' · ' + presentCount + ' present / ' + totalCount + ' students' +
@@ -1717,6 +1812,10 @@
     var exportBtn = document.getElementById('historyExportBtn');
     if(exportBtn){
       exportBtn.addEventListener('click', function(){ exportHistoryReportCsv(selected); });
+    }
+    var schoolCopyBtn = document.getElementById('historySchoolCopyBtn');
+    if(schoolCopyBtn){
+      schoolCopyBtn.addEventListener('click', function(){ copySchoolPasteFromReport(selected); });
     }
     var deleteBtn = document.getElementById('historyDeleteBtn');
     if(deleteBtn){
