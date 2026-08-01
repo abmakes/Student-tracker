@@ -1506,15 +1506,27 @@
   }
 
   function archivedLmsScores(m){
-    if(m && m.lmsScores) return m.lmsScores;
     var so = (m && m.skillsOlder) || {};
     var pos = m && m.behavior ? Number(m.behavior.positiveStars) || 0 : 0;
     var neg = m && m.behavior ? Number(m.behavior.negativeDots) || 0 : 0;
+    // Prefer recomputing from older gauges so school paste Active matches the
+    // Active % column (interaction), not star count. Old archived lmsScores.active
+    // was incorrectly derived from stars.
+    if(m && m.skillsOlder){
+      return {
+        attitude: mapAttitude({ positive: pos, negative: neg }),
+        active: pctToLms(so.interaction != null ? so.interaction : 50),
+        understand: pctToLms(so.understanding != null ? so.understanding : 50),
+        quality: normalizeQuality(so.quality != null ? so.quality : 3),
+        discipline: mapDiscipline(neg)
+      };
+    }
+    if(m && m.lmsScores) return m.lmsScores;
     return {
       attitude: mapAttitude({ positive: pos, negative: neg }),
       active: mapActiveFromStars(pos),
-      understand: pctToLms(so.understanding != null ? so.understanding : 50),
-      quality: normalizeQuality(so.quality != null ? so.quality : 3),
+      understand: 4,
+      quality: 4,
       discipline: mapDiscipline(neg)
     };
   }
@@ -1648,7 +1660,7 @@
         '<div class="history-table-wrap">' +
           '<table class="history-table">' +
             '<thead><tr>' +
-              '<th>Student</th><th>★</th><th>Disc</th><th>Vocab</th><th>Und</th><th>Quality</th><th>Active</th>' +
+              '<th>Student</th><th>★</th><th>Disc</th><th>Vocab</th><th>Und</th><th>Quality</th><th>Active %</th>' +
               '<th>LMS Att</th><th>LMS Act</th><th>LMS Und</th><th>LMS Qual</th><th>LMS Disc</th>' +
             '</tr></thead>' +
             '<tbody>' + rows + '</tbody>' +
@@ -2868,7 +2880,7 @@
     return cls.students.map(function(s){
       var so = ensureSkillsOlder(s);
       var attitude = mapAttitude(s);
-      var active = mapActiveFromStars(s.positive);
+      var active = pctToLms(so.interaction);
       var understand = pctToLms(so.understanding);
       var quality = normalizeQuality(so.quality);
       var discipline = mapDiscipline(s.negative);
